@@ -21,7 +21,7 @@ RUNTIME="$DIR/.env.runtime"
 #   plain, optional (may be left empty), optional-secret (hidden, may be left empty)
 case "$(basename "$DIR")" in
   deck) SPEC=$(cat <<'SPEC'
-SUPABASE_SERVICE_ROLE_KEY|secret|^(eyJ[A-Za-z0-9._-]{100,}|sb_secret_[A-Za-z0-9_-]{20,})$|
+SUPABASE_SERVICE_ROLE_KEY|secret|^[A-Za-z0-9._-]{40,}$|
 ANTHROPIC_API_KEY|secret|^sk-ant-[A-Za-z0-9_-]{40,}$|
 LOOPS_API_KEY|secret|^[A-Za-z0-9_-]{20,}$|
 LOOPS_TRANSACTIONAL_ID|plain|^[A-Za-z0-9]{10,}$|
@@ -35,7 +35,7 @@ POSTHOG_PROJECT_ID|optional|^[0-9]{3,}$|
 SPEC
 ) ;;
   valuation) SPEC=$(cat <<'SPEC'
-SUPABASE_SERVICE_ROLE_KEY|secret|^(eyJ[A-Za-z0-9._-]{100,}|sb_secret_[A-Za-z0-9_-]{20,})$|
+SUPABASE_SERVICE_ROLE_KEY|secret|^[A-Za-z0-9._-]{40,}$|
 VALUATION_SERVICE_KEY|gen|^[A-Za-z0-9_-]{32,}$|
 PDFSHIFT_API_KEY|secret|^[A-Za-z0-9_-]{20,}$|
 SPEC
