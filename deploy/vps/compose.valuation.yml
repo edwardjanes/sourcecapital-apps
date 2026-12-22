@@ -1,0 +1,37 @@
+# The valuation engine (valuation.sourcecapital.co.uk) on the Hostinger VPS. Lives on the
+# server as /opt/valuation/compose.yml, its own compose project ("valuation"). It joins the
+# n8n stack's network (root_default), where Traefik routes by Host and issues certificates
+# with its mytlschallenge resolver. No port is published on the host.
+#
+# n8n's "Raise - Valuation Run" calls https://valuation.sourcecapital.co.uk/api/valuation/compute.
+# The image tag comes from /opt/valuation/.env (APP_TAG), written by deploy.sh. Secrets come
+# from /opt/valuation/.env.runtime (mode 600, root), written by setup-env.sh.
+
+name: valuation
+
+services:
+  app:
+    image: ghcr.io/edwardjanes/valuation-engine:${APP_TAG:?set APP_TAG in /opt/valuation/.env}
+    restart: unless-stopped
+    env_file:
+      - /opt/valuation/.env.runtime
+    environment:
+      NODE_OPTIONS: --max-old-space-size=256
+    mem_limit: 384m
+    memswap_limit: 384m
+    stop_grace_period: 30s
+    networks:
+      - traefik
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=root_default
+      - traefik.http.services.valuation.loadbalancer.server.port=3000
+      - traefik.http.routers.valuation.rule=Host(`valuation.sourcecapital.co.uk`)
+      - traefik.http.routers.valuation.entrypoints=websecure
+      - traefik.http.routers.valuation.tls.certresolver=mytlschallenge
+      - traefik.http.routers.valuation.service=valuation
+
+networks:
+  traefik:
+    external: true
+    name: root_default

@@ -1,0 +1,53 @@
+# syntax=docker/dockerfile:1.10
+# The valuation engine (apps/valuation-engine) as a standalone Next.js server for the
+# Hostinger VPS. Built by .github/workflows/deploy-vps.yml as
+# ghcr.io/edwardjanes/valuation-engine, with apps/valuation-engine as the build context.
+#
+# @edwardjanes/valuation-core comes from GitHub Packages: the token is a BuildKit secret
+# (id npm_token), read by .npmrc as NPM_GITHUB_TOKEN during install only, never stored in
+# a layer. NEXT_PUBLIC_* values are public build arguments; every secret is read at run
+# time from /opt/valuation/.env.runtime on the server.
+ARG NODE_VERSION=22-slim
+
+FROM node:${NODE_VERSION} AS dependencies
+WORKDIR /app
+COPY package.json .npmrc ./
+RUN --mount=type=secret,id=npm_token,env=NPM_GITHUB_TOKEN \
+    --mount=type=cache,target=/root/.npm \
+    npm install --no-audit --no-fund && rm -f .npmrc
+
+FROM node:${NODE_VERSION} AS builder
+WORKDIR /app
+COPY --from=dependencies /app/node_modules ./node_modules
+COPY . .
+RUN rm -f .npmrc && mkdir -p public
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+ARG NEXT_PUBLIC_SUPABASE_URL=""
+ARG NEXT_PUBLIC_SUPABASE_ANON_KEY=""
+ENV NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL} \
+    NEXT_PUBLIC_SUPABASE_ANON_KEY=${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+RUN npm run build && rm -f .next/standalone/.env* .next/standalone/.npmrc
+
+FROM node:${NODE_VERSION} AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+ENV PORT=3000
+ENV HOSTNAME="0.0.0.0"
+ENV NEXT_TELEMETRY_DISABLED=1
+ARG APP_COMMIT_SHA=""
+ENV APP_COMMIT_SHA=${APP_COMMIT_SHA}
+
+COPY --from=builder --chown=node:node /app/public ./public
+RUN mkdir .next && chown node:node .next
+COPY --from=builder --chown=node:node /app/.next/standalone ./
+COPY --from=builder --chown=node:node /app/.next/static ./.next/static
+
+RUN found="$(find /app -path /app/node_modules -prune -o \( -name '.env*' -o -name '.npmrc' \) -print)"; \
+  if [ -n "$found" ]; then echo "Env or npmrc file in the runner image: $found" >&2; exit 1; fi
+
+USER node
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+EXPOSE 3000
+CMD ["node", "server.js"]

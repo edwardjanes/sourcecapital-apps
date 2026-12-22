@@ -1,0 +1,15 @@
+# Build context for deploy/vps/Dockerfile.deck (the repository root app).
+.git
+node_modules
+.next
+apps
+packages
+docs
+deploy
+supabase
+*.pdf
+*.xlsx
+*.skill
+.env*
+tsconfig.tsbuildinfo
+/next

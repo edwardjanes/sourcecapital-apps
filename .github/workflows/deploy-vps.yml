@@ -1,0 +1,102 @@
+# Builds the deck analysis app (repository root, app.sourcecapital.co.uk) and the
+# valuation engine (apps/valuation-engine, valuation.sourcecapital.co.uk) as Docker
+# images for the Hostinger VPS, which replaced Vercel in Dec 2026.
+#
+# Deploying is done on the server: /opt/deck/deploy.sh <sha> and
+# /opt/valuation/deploy.sh <sha> (deploy/vps). Nothing here can reach the server.
+#
+# NEXT_PUBLIC_* values are public (the browser receives them), so they live here in
+# plain sight. Secrets are never built in: they are read at run time from
+# /opt/<app>/.env.runtime, written on the server by setup-env.sh.
+#
+# Images: ghcr.io/edwardjanes/deck-analysis-app and ghcr.io/edwardjanes/valuation-engine,
+# tagged with the commit sha and latest, pushed with this run's GITHUB_TOKEN.
+
+name: Build server images
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: build-server-images-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  SUPABASE_URL: https://ochyvcxwtpclkpdacpae.supabase.co
+  SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9jaHl2Y3h3dHBjbGtwZGFjcGFlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzc1NDIyNzYsImV4cCI6MjA5MzExODI3Nn0.HZL5oc4nY0SB0weLwRXzvJVxVV8MiL668IoZ7BnC_kY
+
+jobs:
+  deck:
+    name: Deck analysis app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      IMAGE: ghcr.io/edwardjanes/deck-analysis-app
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Build and push
+        run: |
+          docker buildx build \
+            --platform linux/amd64 \
+            --file deploy/vps/Dockerfile.deck \
+            --build-arg APP_COMMIT_SHA="$GITHUB_SHA" \
+            --build-arg NEXT_PUBLIC_SUPABASE_URL="$SUPABASE_URL" \
+            --build-arg NEXT_PUBLIC_SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
+            --build-arg NEXT_PUBLIC_APP_URL=https://app.sourcecapital.co.uk \
+            --build-arg NEXT_PUBLIC_POSTHOG_KEY=phc_q6hE8Fni4V98wXx7VN9R9dLn3aALDasyymp3WeVbEetB \
+            --build-arg NEXT_PUBLIC_META_PIXEL_ID=1282130217454807 \
+            --build-arg NEXT_PUBLIC_WHOP_COMMUNITY_PLAN_ID=plan_J7CPhtS9G5ffD \
+            --label org.opencontainers.image.revision="$GITHUB_SHA" \
+            --tag "$IMAGE:$GITHUB_SHA" \
+            --tag "$IMAGE:latest" \
+            --push \
+            .
+
+  valuation:
+    name: Valuation engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/edwardjanes/valuation-engine
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      # The run's token reads @edwardjanes/valuation-core, which this repository publishes.
+      - name: Build and push
+        env:
+          NPM_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          docker buildx build \
+            --platform linux/amd64 \
+            --file deploy/vps/Dockerfile.valuation \
+            --secret id=npm_token,env=NPM_TOKEN \
+            --build-arg APP_COMMIT_SHA="$GITHUB_SHA" \
+            --build-arg NEXT_PUBLIC_SUPABASE_URL="$SUPABASE_URL" \
+            --build-arg NEXT_PUBLIC_SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
+            --label org.opencontainers.image.revision="$GITHUB_SHA" \
+            --tag "$IMAGE:$GITHUB_SHA" \
+            --tag "$IMAGE:latest" \
+            --push \
+            apps/valuation-engine

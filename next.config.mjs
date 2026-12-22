@@ -2,6 +2,8 @@ import { withSentryConfig } from '@sentry/nextjs';
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // A self-contained server for the Docker image on the VPS (deploy/vps).
+  output: 'standalone',
   // Allow long-running API routes for PDF analysis (up to 5 minutes on Vercel Pro)
   experimental: {},
 

@@ -1,0 +1,5 @@
+# Build context for deploy/vps/Dockerfile.valuation.
+node_modules
+.next
+.env*
+*.pdf

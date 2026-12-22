@@ -1,0 +1,58 @@
+# syntax=docker/dockerfile:1.10
+# The deck analysis app (app.sourcecapital.co.uk, the repository root) as a standalone
+# Next.js server for the Hostinger VPS. Built by .github/workflows/deploy-vps.yml as
+# ghcr.io/edwardjanes/deck-analysis-app, with the repository root as the build context.
+#
+# NEXT_PUBLIC_* values are inlined at build time, so they come in as build arguments.
+# They are public (the browser receives them). Every secret is read at run time from
+# /opt/deck/.env.runtime on the server and never reaches the image.
+ARG NODE_VERSION=22-slim
+
+FROM node:${NODE_VERSION} AS dependencies
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
+
+FROM node:${NODE_VERSION} AS builder
+WORKDIR /app
+COPY --from=dependencies /app/node_modules ./node_modules
+COPY . .
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+ARG NEXT_PUBLIC_SUPABASE_URL=""
+ARG NEXT_PUBLIC_SUPABASE_ANON_KEY=""
+ARG NEXT_PUBLIC_APP_URL=""
+ARG NEXT_PUBLIC_POSTHOG_KEY=""
+ARG NEXT_PUBLIC_META_PIXEL_ID=""
+ARG NEXT_PUBLIC_WHOP_COMMUNITY_PLAN_ID=""
+ENV NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL} \
+    NEXT_PUBLIC_SUPABASE_ANON_KEY=${NEXT_PUBLIC_SUPABASE_ANON_KEY} \
+    NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL} \
+    NEXT_PUBLIC_POSTHOG_KEY=${NEXT_PUBLIC_POSTHOG_KEY} \
+    NEXT_PUBLIC_META_PIXEL_ID=${NEXT_PUBLIC_META_PIXEL_ID} \
+    NEXT_PUBLIC_WHOP_COMMUNITY_PLAN_ID=${NEXT_PUBLIC_WHOP_COMMUNITY_PLAN_ID}
+RUN npm run build && rm -f .next/standalone/.env*
+
+FROM node:${NODE_VERSION} AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+ENV PORT=3000
+ENV HOSTNAME="0.0.0.0"
+ENV NEXT_TELEMETRY_DISABLED=1
+# The commit this image was built from, answered by GET /api/health. Not a secret.
+ARG APP_COMMIT_SHA=""
+ENV APP_COMMIT_SHA=${APP_COMMIT_SHA}
+
+COPY --from=builder --chown=node:node /app/public ./public
+RUN mkdir .next && chown node:node .next
+COPY --from=builder --chown=node:node /app/.next/standalone ./
+COPY --from=builder --chown=node:node /app/.next/static ./.next/static
+
+RUN found="$(find /app -path /app/node_modules -prune -o -name '.env*' -print)"; \
+  if [ -n "$found" ]; then echo "Env file in the runner image: $found" >&2; exit 1; fi
+
+USER node
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+EXPOSE 3000
+CMD ["node", "server.js"]
